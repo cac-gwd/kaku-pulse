@@ -92,6 +92,23 @@
     .steps small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
     .step-icon { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; background: #e2ecd8; font: 900 20px var(--display); }
     .steps li:last-child .step-icon { background: #f5dfd2; }
+    .strategy {
+      display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 10px;
+      margin: 3px 0 11px; padding: 10px; border-radius: 10px; background: #e2ecd8;
+      font-size: 11px;
+    }
+    .strategy b, .strategy span { display: block; }
+    .strategy span { color: var(--muted); }
+    .example {
+      align-self: center; display: grid; grid-template-columns: repeat(3, 1fr); align-items: start;
+      gap: 2px; min-height: 46px;
+    }
+    .example i {
+      border-radius: 2px; background: repeating-linear-gradient(to bottom, #477555 0 12px, transparent 12px 15px);
+    }
+    .example i:nth-child(1) { height: 42px; }
+    .example i:nth-child(2) { height: 12px; }
+    .example i:nth-child(3) { height: 27px; }
     .keyboard { color: var(--muted); font-size: 11px; margin: 10px 0 0; }
     dialog {
       width: min(calc(100% - 34px), 380px); max-height: calc(100dvh - 36px);
@@ -155,9 +172,13 @@
       <h2>遊び方</h2>
       <ol class="steps">
         <li><span class="step-icon" aria-hidden="true">↑</span><div><b>ブロックの下をタップ</b><small>その位置から四角い弾が真上に飛ぶ。</small></div></li>
-        <li><span class="step-icon" aria-hidden="true">▦</span><div><b>すき間を埋めて四角に</b><small>ひとかたまりが長方形か正方形になると消える。</small></div></li>
+        <li><span class="step-icon" aria-hidden="true">▦</span><div><b>となり合う列を同じ長さに</b><small>弾が当たってできた四角は、その部分だけすぐに消える。残った１列は次の１発で消せる。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">┄</span><div><b>下の点線までに消す</b><small>消したかたまりが増えるほど、落下が速くなる。</small></div></li>
       </ol>
+      <div class="strategy">
+        <div class="example" role="img" aria-label="左から順に３マス、１マス、２マスのブロック"><i></i><i></i><i></i></div>
+        <div><b>右 → 中央 → 中央で３列消し</b><span>中央から撃つと右の２列だけ消える。広くそろえるほど高得点。</span></div>
+      </div>
       <p class="keyboard">キーボードでも操作できます。1〜9で各列に発射、Escで一時停止。</p>
     </aside>
   </main>
@@ -172,15 +193,17 @@
     const ROWS = 12;
     const LIMIT = 10.95;
     const SHOT_SPEED = 26;
+    const CLEAR_TIME = .82;
+    const ORDER_EXAMPLE = [3, 1, 2];
     const PALETTES = [
       { body: "#a1d784", light: "#c6f5a9", shade: "#608758", shot: "#e0ff96" },
       { body: "#78b8ab", light: "#a0d9ca", shade: "#467d75", shot: "#caeee4" },
       { body: "#c9a785", light: "#f7cba0", shade: "#886a53", shot: "#ffe1a6" }
     ];
     const SHAPES = [
-      [2, 2, 1], [1, 2, 2], [2, 1, 2], [2, 2, 1, 2],
-      [3, 2, 3], [2, 3, 3, 2], [3, 3, 2, 1], [1, 3, 2, 3],
-      [3, 2, 1, 3, 2], [4, 3, 2, 4], [2, 4, 3, 3, 2], [4, 4, 2, 3, 3]
+      [2, 2, 1], [1, 2, 2], ORDER_EXAMPLE, [2, 1, 3],
+      [3, 2, 3], [3, 3, 1, 2], [2, 1, 3, 3], [2, 3, 3, 2],
+      [4, 4, 1, 2], [2, 1, 4, 4], [4, 4, 2, 4, 4], [4, 4, 2, 3, 3]
     ];
 
     const element = (id) => document.getElementById(id);
@@ -192,7 +215,10 @@
     const audioButton = element("audio");
     const helpDialog = element("help-dialog");
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    helpDialog.insertBefore(document.querySelector(".steps").cloneNode(true), helpDialog.querySelector("form"));
+    const helpClose = helpDialog.querySelector("form");
+    for (const section of document.querySelectorAll("#guide .steps, #guide .strategy")) {
+      helpDialog.insertBefore(section.cloneNode(true), helpClose);
+    }
 
     function loadPreference(key, fallback) {
       try { return localStorage.getItem("kaku-pulse-" + key) ?? fallback; }
@@ -216,13 +242,16 @@
       depths.forEach((depth, column) => {
         for (let row = 0; row < depth; row++) tiles.push({ column, row, added: false });
       });
-      return { x, y, depths: [...depths], width: depths.length, height: Math.max(...depths), tiles, palette: PALETTES[palette], tutorial };
+      return {
+        x, y, depths: [...depths], height: Math.max(...depths), tiles, palette: PALETTES[palette],
+        tutorial, formation: { columnsLeft: depths.length }
+      };
     }
 
     function newGame() {
       return {
         groups: [makeGroup(2, 1.3, SHAPES[0], 0, true)],
-        shots: [], particles: [], pulses: [], clearLabel: null,
+        shots: [], particles: [], pulses: [], clears: [],
         score: 0, cleared: 0, level: 1, nextWave: 6.6, wave: 0,
         lastShot: Array(COLS).fill(-Infinity), time: 0
       };
@@ -231,9 +260,9 @@
     function spawnWave() {
       game.wave++;
       const unlocked = Math.min(SHAPES.length, 4 + (game.level - 1) * 2);
-      const depths = SHAPES[Math.floor(Math.random() * unlocked)];
+      const depths = game.wave === 1 ? ORDER_EXAMPLE : SHAPES[Math.floor(Math.random() * unlocked)];
       const pair = game.level >= 2 && game.wave % 3 === 0 && depths.length <= 4;
-      const x = pair ? 0 : Math.floor(Math.random() * (COLS - depths.length + 1));
+      const x = pair ? 0 : game.wave === 1 ? 3 : Math.floor(Math.random() * (COLS - depths.length + 1));
       game.groups.push(makeGroup(x, -Math.max(...depths), depths, game.wave % PALETTES.length));
       if (pair) {
         const second = SHAPES[game.wave % 3 + 1];
@@ -307,28 +336,51 @@
       playSound([440], .09, .047);
     }
 
+    function sliceGroup(group, start, end) {
+      const depths = group.depths.slice(start, end);
+      return {
+        ...group, x: group.x + start, depths, height: Math.max(...depths), tutorial: false,
+        tiles: group.tiles.filter((tile) => tile.column >= start && tile.column < end)
+          .map((tile) => ({ ...tile, column: tile.column - start }))
+      };
+    }
+
     function addTile(group, column, row) {
       group.tiles.push({ column, row, added: true });
       group.depths[column]++;
       group.height = Math.max(group.height, row + 1);
-      if (group.tiles.length !== group.width * group.height) {
+      const count = group.depths.length;
+      const height = group.depths[column];
+      let start = column;
+      let end = column + 1;
+      while (group.depths[start - 1] === height) start--;
+      while (group.depths[end] === height) end++;
+      const width = end - start;
+      if (width === 1 && count > 1) {
         playSound([310], .1, .047);
         return;
       }
-      game.groups.splice(game.groups.indexOf(group), 1);
-      const points = group.tiles.length * 10;
+      const remainder = [];
+      if (start > 0) remainder.push(sliceGroup(group, 0, start));
+      if (end < count) remainder.push(sliceGroup(group, end, count));
+      game.groups.splice(game.groups.indexOf(group), 1, ...remainder);
+      const points = width * height * (10 + Math.max(0, width - 2) * 5);
       game.score += points;
-      game.cleared++;
-      game.level = 1 + Math.floor(game.cleared / 4);
+      group.formation.columnsLeft -= width;
+      if (group.formation.columnsLeft === 0) {
+        game.cleared++;
+        game.level = 1 + Math.floor(game.cleared / 4);
+      }
       if (game.score > best) {
         best = game.score;
         savePreference("best", best);
       }
       renderStats();
-      game.clearLabel = { text: "+" + points, x: group.x + group.width / 2, y: Math.max(.7, group.y), life: .76 };
-      playSound([550, 660, 825], .19, .085);
+      game.clears.push({ points, x: group.x + start, y: group.y, width, height, life: CLEAR_TIME });
+      playSound(width >= 3 ? [550, 660, 825] : [550, 660], .19, .085);
       if (!reducedMotion) {
         for (const tile of group.tiles) {
+          if (tile.column < start || tile.column >= end) continue;
           for (let index = 0; index < 3; index++) {
             game.particles.push({
               x: group.x + tile.column + .5, y: group.y + tile.row + .5,
@@ -387,10 +439,8 @@
       game.particles = game.particles.filter((particle) => particle.life > 0);
       for (const pulse of game.pulses) pulse.life -= dt;
       game.pulses = game.pulses.filter((pulse) => pulse.life > 0);
-      if (game.clearLabel) {
-        game.clearLabel.life -= dt;
-        if (game.clearLabel.life <= 0) game.clearLabel = null;
-      }
+      for (const clear of game.clears) clear.life -= dt;
+      game.clears = game.clears.filter((clear) => clear.life > 0);
     }
 
     function paintTile(x, y, palette, added) {
@@ -485,14 +535,20 @@
         ctx.fillRect(particle.x, particle.y, .09, .09);
       }
       ctx.globalAlpha = 1;
-      if (game.clearLabel) {
-        const label = game.clearLabel;
-        ctx.globalAlpha = Math.min(1, label.life * 4);
-        ctx.font = "900 .49px monospace";
-        ctx.fillStyle = "#eeffa5";
-        ctx.fillText(label.text, label.x, Math.max(.3, label.y - (.76 - label.life) * .8));
-        ctx.globalAlpha = 1;
+      for (const clear of game.clears) {
+        const highlight = clear.width >= 3 ? "#eeffa5" : "#b9e6d7";
+        const elapsed = CLEAR_TIME - clear.life;
+        ctx.globalAlpha = Math.max(0, .8 - elapsed * 2.5);
+        ctx.strokeStyle = highlight;
+        ctx.lineWidth = .055;
+        ctx.strokeRect(clear.x + .05, clear.y + .05, clear.width - .1, clear.height - .1);
+        ctx.globalAlpha = Math.min(1, clear.life * 4);
+        ctx.font = "900 .44px monospace";
+        ctx.fillStyle = highlight;
+        const float = reducedMotion ? 0 : elapsed * .7;
+        ctx.fillText("+" + clear.points, clear.x + clear.width / 2, Math.max(.43, clear.y + .4 - float));
       }
+      ctx.globalAlpha = 1;
     }
 
     function resize() {
@@ -507,7 +563,7 @@
       const dt = previousFrame ? Math.min((now - previousFrame) / 1000, .05) : 0;
       previousFrame = now;
       const wasPlaying = view === "playing";
-      const hadEffects = game.particles.length || game.pulses.length || game.clearLabel;
+      const hadEffects = game.particles.length || game.pulses.length || game.clears.length;
       if (wasPlaying) update(dt);
       if (view !== "paused") updateEffects(dt);
       if (wasPlaying || hadEffects) draw();

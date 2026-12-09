@@ -1,13 +1,14 @@
 "use strict";
 
 const PREFIX = "kaku-pulse-";
-const CACHE = PREFIX + "v1";
+const CACHE = PREFIX + "v2";
 const PAGE = new URL("./index.html", self.registration.scope).href;
 const FILES = ["./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 const assets = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  const requests = FILES.map((file) => new Request(new URL(file, self.registration.scope), { cache: "reload" }));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(requests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
