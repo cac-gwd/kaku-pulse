@@ -79,10 +79,20 @@
     .primary:hover { background: #d4ffa9; }
     .primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #52733e; }
     .primary span { font-size: 20px; }
-    .game-footer { min-height: 39px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 5px; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .game-footer { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .footer-status { display: grid; gap: 2px; }
+    .footer-actions { display: flex; align-items: center; gap: 9px; }
     .legend { display: flex; align-items: center; gap: 6px; }
     .legend i { width: 13px; border-top: 2px dashed #bd6046; }
-    .text-button { border: 0; background: none; padding: 9px 0 9px 8px; text-decoration: underline; text-underline-offset: 3px; }
+    .text-button { border: 0; background: none; min-height: 44px; padding: 0 3px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+    .fast-button {
+      display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
+      padding: 0 10px; border: 1px solid #9fb995; border-radius: 10px; background: #e2ecd8;
+      color: var(--ink); font-weight: 900; white-space: nowrap; touch-action: none; user-select: none;
+    }
+    .fast-button svg { width: 16px; height: 16px; fill: currentColor; }
+    .fast-button[data-active] { background: var(--mint); border-color: #608758; }
+    .fast-button:disabled { opacity: .5; cursor: default; }
     .guide { display: none; }
     .eyebrow { color: var(--muted); font: 800 11px var(--display); letter-spacing: .22em; }
     .guide h2, dialog h2 { margin: 7px 0 14px; font-size: 25px; line-height: 1.1; letter-spacing: -.05em; }
@@ -91,7 +101,7 @@
     .steps b { display: block; font-size: 13px; }
     .steps small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
     .step-icon { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; background: #e2ecd8; font: 900 20px var(--display); }
-    .steps li:last-child .step-icon { background: #f5dfd2; }
+    .steps li:nth-child(3) .step-icon { background: #f5dfd2; }
     .strategy {
       display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 10px;
       margin: 3px 0 11px; padding: 10px; border-radius: 10px; background: #e2ecd8;
@@ -158,9 +168,16 @@
         </div>
       </div>
       <footer class="game-footer">
-        <span class="legend"><i aria-hidden="true"></i>点線に触れると終了</span>
-        <button id="help" class="text-button" type="button">遊び方</button>
-        <span id="offline" hidden>オフライン対応済み</span>
+        <div class="footer-status">
+          <span class="legend"><i aria-hidden="true"></i>点線に触れると終了</span>
+          <span id="offline" hidden>オフライン対応済み</span>
+        </div>
+        <div class="footer-actions">
+          <button id="help" class="text-button" type="button">遊び方</button>
+          <button id="fast" class="fast-button" type="button" title="タップで少し進む。長押しで早送り。" disabled>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4v12l8-6zm8 0v12l8-6z"/></svg>早送り
+          </button>
+        </div>
       </footer>
     </section>
     <aside id="guide" class="guide">
@@ -170,6 +187,7 @@
         <li><span class="step-icon" aria-hidden="true">↑</span><div><b>ブロックの下をタップ</b><small>その位置から四角い弾が真上に飛ぶ。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">▦</span><div><b>かたまり全体を四角に</b><small>色で分かれたかたまりを、丸ごと長方形か正方形にすると消える。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">┄</span><div><b>下の点線までに消す</b><small>消したかたまりが増えるほど、落下が速くなる。</small></div></li>
+        <li><span class="step-icon" aria-hidden="true">»</span><div><b>早送りで待ち時間を短縮</b><small>タップで少し進み、押し続けると落下と次の出現が速くなる。</small></div></li>
       </ol>
       <div class="strategy">
         <div class="example" role="img" aria-label="４列のかたまり。下段の両端と左から３列目が空いている">
@@ -177,7 +195,7 @@
           <i></i><i class="lower"></i><i class="lower"></i><i></i>
           <i class="missing"></i><i class="lower"></i><i class="missing"></i><i class="missing"></i>
         </div>
-        <div><b>両端を埋めてから、中央右へ</b><span>２つを一緒に四角にすると、ボーナスが入り、落下が長く止まる。中央右を先に撃つと青だけ消える。</span></div>
+        <div><b>両端を埋めてから、中央右へ</b><span>２つを一緒に四角にすると、ボーナスが入り、落下が長く止まる。中央右を先に撃つと青だけ消える。先に進むと３組・４組の配置も出てくる。</span></div>
       </div>
       <p class="keyboard">キーボードでも操作できます。1〜9で各列に発射、Escで一時停止。</p>
     </aside>
@@ -193,18 +211,38 @@
     const ROWS = 12;
     const LIMIT = 10.95;
     const SHOT_SPEED = 26;
+    const FAST_SCROLL_RATE = 6;
+    const FAST_SCROLL_TAP = .22;
     const SINGLE_CLEAR_TIME = .5;
     const EXTRA_CLEAR_TIME = .65;
     const SCORE_LABEL_TIME = .72;
     const PALETTES = [
       { body: "#a1d784", light: "#c6f5a9", shade: "#608758", shot: "#e0ff96" },
       { body: "#78b8ab", light: "#a0d9ca", shade: "#467d75", shot: "#caeee4" },
-      { body: "#c9a785", light: "#f7cba0", shade: "#886a53", shot: "#ffe1a6" }
+      { body: "#c9a785", light: "#f7cba0", shade: "#886a53", shot: "#ffe1a6" },
+      { body: "#c49bd5", light: "#e7bdf5", shade: "#82638f", shot: "#f7d8ff" }
     ];
     const SHAPES = [
       [2, 2, 1], [1, 2, 2], [3, 1, 2], [2, 1, 3],
       [3, 2, 3], [3, 3, 1, 2], [2, 1, 3, 3], [2, 3, 3, 2],
       [4, 4, 1, 2], [2, 1, 4, 4], [4, 4, 2, 4, 4], [4, 4, 2, 3, 3]
+    ];
+    const COMBINATION_WAVES = [
+      [
+        { offset: 0, top: 0, depths: [2, 1, 1, 2] },
+        { offset: 1, top: 1, depths: [2, 1] }
+      ],
+      [
+        { offset: 0, top: 0, depths: [2, 1, 1, 2] },
+        { offset: 1, top: 1, depths: [2, 1] },
+        { offset: 2, top: 2, depths: [2, 1] }
+      ],
+      [
+        { offset: 0, top: 0, depths: [2, 1, 1, 2] },
+        { offset: 1, top: 1, depths: [2, 1] },
+        { offset: 2, top: 2, depths: [1, 2] },
+        { offset: 1, top: 3, depths: [2, 1] }
+      ]
     ];
 
     const element = (id) => document.getElementById(id);
@@ -213,6 +251,7 @@
     const panel = element("panel");
     const action = element("action");
     const pauseButton = element("pause");
+    const fastButton = element("fast");
     const audioButton = element("audio");
     const helpDialog = element("help-dialog");
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -237,6 +276,7 @@
     let game;
     let view = "ready";
     let previousFrame = 0;
+    let fastPointer = null;
 
     function makeGroup(x, wave, depths, palette, top = 0, tutorial = false) {
       const tiles = [];
@@ -254,19 +294,21 @@
       return {
         groups: [makeGroup(2, { y: 1.3 }, SHAPES[0], 0, 0, true)],
         shots: [], particles: [], pulses: [], clear: null, scoreLabel: null,
-        score: 0, cleared: 0, level: 1, nextWave: 6.6, wave: 0,
+        score: 0, cleared: 0, level: 1, nextWave: 6.6, wave: 0, fastTap: 0,
         lastShot: Array(COLS).fill(-Infinity), time: 0
       };
     }
 
     function spawnWave() {
       game.wave++;
-      if (game.wave % 3 === 1) {
+      const cycle = (game.wave - 1) % (COMBINATION_WAVES.length * 2);
+      if (cycle % 2 === 0) {
+        const pieces = COMBINATION_WAVES[cycle / 2];
         const x = game.wave === 1 ? 2 : Math.floor(Math.random() * (COLS - 3));
-        const wave = { y: -3 };
-        const middle = game.wave > 1 && game.wave % 2 === 0 ? [1, 2] : [2, 1];
-        game.groups.push(makeGroup(x, wave, [2, 1, 1, 2], 0));
-        game.groups.push(makeGroup(x + 1, wave, middle, 1, 1));
+        const wave = { y: -Math.max(...pieces.map(({ top, depths }) => top + Math.max(...depths))) };
+        pieces.forEach(({ offset, top, depths }, palette) => {
+          game.groups.push(makeGroup(x + offset, wave, depths, palette, top));
+        });
       } else {
         const unlocked = Math.min(SHAPES.length, 4 + (game.level - 1) * 2);
         const depths = SHAPES[Math.floor(Math.random() * unlocked)];
@@ -287,6 +329,12 @@
       panel.hidden = next === "playing";
       panel.dataset.view = next;
       pauseButton.disabled = next !== "playing";
+      fastButton.disabled = next !== "playing";
+      if (next !== "playing") {
+        fastPointer = null;
+        game.fastTap = 0;
+        fastButton.removeAttribute("data-active");
+      }
       if (next === "paused") {
         element("panel-title").textContent = "一時停止";
         element("panel-detail").textContent = "続きから遊べます。";
@@ -351,21 +399,30 @@
       return { groups, x, y: groups[0].wave.y + top, width, height, tiles };
     }
 
+    function findClear(hit) {
+      const neighbors = game.groups.filter((group) => group.wave === hit.wave && group !== hit);
+      let bestClear = rectangleFor([hit]);
+      // A wave contains at most four groups. Check each combination that contains the hit group.
+      for (let mask = 1; mask < 2 ** neighbors.length; mask++) {
+        const groups = [hit, ...neighbors.filter((group, index) => mask & (1 << index))];
+        if (bestClear && groups.length <= bestClear.groups.length) continue;
+        bestClear = rectangleFor(groups) ?? bestClear;
+      }
+      return bestClear;
+    }
+
     function addTile(group, column, row) {
       group.tiles.push({ column, row, added: true });
       group.depths[column]++;
       group.height = Math.max(group.height, row + 1);
-      const waveGroups = game.groups.filter((candidate) => candidate.wave === group.wave);
-      // Prefer the combined rectangle when the same shot also completes a single group.
-      const combined = waveGroups.length > 1 ? rectangleFor(waveGroups) : null;
-      const rectangle = combined ?? rectangleFor([group]);
+      const rectangle = findClear(group);
       if (!rectangle) {
         playSound([310], .1, .047);
         return;
       }
       const duration = SINGLE_CLEAR_TIME + (rectangle.groups.length - 1) * EXTRA_CLEAR_TIME;
       game.clear = { ...rectangle, duration, left: duration };
-      playSound(combined ? [550, 660, 825, 990] : [550, 660], .19, .085);
+      playSound(rectangle.groups.length > 1 ? [550, 660, 825, 990] : [550, 660], .19, .085);
     }
 
     function finishClear() {
@@ -426,8 +483,11 @@
         return;
       }
       game.time += dt;
-      game.nextWave -= dt;
-      const descent = Math.min(1.76, .57 + (game.level - 1) * .13) * dt;
+      const fastTime = fastPointer === null ? Math.min(game.fastTap, dt) : dt;
+      const scrollTime = dt + fastTime * (FAST_SCROLL_RATE - 1);
+      game.fastTap = Math.max(0, game.fastTap - dt);
+      game.nextWave -= scrollTime;
+      const descent = Math.min(1.76, .57 + (game.level - 1) * .13) * scrollTime;
       for (const wave of new Set(game.groups.map((group) => group.wave))) wave.y += descent;
       game.shots = game.shots.filter((shot) => game.clear || advanceShot(shot, dt, descent));
       if (game.clear) return;
@@ -597,6 +657,7 @@
       const wasPlaying = view === "playing";
       const hadEffects = game.particles.length || game.pulses.length || game.scoreLabel;
       if (wasPlaying) update(dt);
+      if (wasPlaying) fastButton.toggleAttribute("data-active", !game.clear && (fastPointer !== null || game.fastTap > 0));
       if (view !== "paused") updateEffects(dt);
       if (wasPlaying || hadEffects) draw();
       requestAnimationFrame(frame);
@@ -626,6 +687,21 @@
       showView("paused");
       action.focus({ preventScroll: true });
     });
+    fastButton.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || view !== "playing" || fastPointer !== null) return;
+      fastPointer = event.pointerId;
+      fastButton.setPointerCapture(event.pointerId);
+      if (!game.clear) game.fastTap = FAST_SCROLL_TAP;
+    });
+    for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      fastButton.addEventListener(eventName, (event) => {
+        if (event.pointerId === fastPointer) fastPointer = null;
+      });
+    }
+    fastButton.addEventListener("click", (event) => {
+      if (event.detail === 0 && view === "playing" && !game.clear) game.fastTap = FAST_SCROLL_TAP;
+    });
+    fastButton.addEventListener("contextmenu", (event) => event.preventDefault());
     audioButton.addEventListener("click", () => {
       sound = !sound;
       savePreference("sound", sound ? "on" : "off");
