@@ -185,7 +185,7 @@
       <h2>遊び方</h2>
       <ol class="steps">
         <li><span class="step-icon" aria-hidden="true">↑</span><div><b>ブロックの下をタップ</b><small>その位置から四角い弾が真上に飛ぶ。</small></div></li>
-        <li><span class="step-icon" aria-hidden="true">▦</span><div><b>かたまり全体を四角に</b><small>色で分かれたかたまりを、丸ごと長方形か正方形にすると消える。</small></div></li>
+        <li><span class="step-icon" aria-hidden="true">▦</span><div><b>かたまり全体を四角に</b><small>丸ごと長方形か正方形にすると消える。落下が止まっている間も、残りのかたまりを撃てる。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">┄</span><div><b>下の点線までに消す</b><small>消したかたまりが増えるほど、落下が速くなる。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">»</span><div><b>早送りで待ち時間を短縮</b><small>タップで少し進み、押し続けると落下と次の出現が速くなる。</small></div></li>
       </ol>
@@ -293,10 +293,14 @@
     function newGame() {
       return {
         groups: [makeGroup(2, { y: 1.3 }, SHAPES[0], 0, 0, true)],
-        shots: [], particles: [], pulses: [], clear: null, scoreLabel: null,
+        shots: [], particles: [], pulses: [], clears: [], scoreLabels: [],
         score: 0, cleared: 0, level: 1, nextWave: 6.6, wave: 0, fastTap: 0,
         lastShot: Array(COLS).fill(-Infinity), time: 0
       };
+    }
+
+    function spawnGroup(x, depths, palette) {
+      game.groups.push(makeGroup(x, { y: -Math.max(...depths) }, depths, palette));
     }
 
     function spawnWave() {
@@ -304,16 +308,23 @@
       const cycle = (game.wave - 1) % (COMBINATION_WAVES.length * 2);
       if (cycle % 2 === 0) {
         const pieces = COMBINATION_WAVES[cycle / 2];
-        const x = game.wave === 1 ? 2 : Math.floor(Math.random() * (COLS - 3));
+        const withCompanion = pieces.length === 3;
+        const comboOnLeft = Math.random() < .5;
+        let x = game.wave === 1 ? 2 : Math.floor(Math.random() * (COLS - 3));
+        if (withCompanion) x = comboOnLeft ? 0 : COLS - 4;
         const wave = { y: -Math.max(...pieces.map(({ top, depths }) => top + Math.max(...depths))) };
         pieces.forEach(({ offset, top, depths }, palette) => {
           game.groups.push(makeGroup(x + offset, wave, depths, palette, top));
         });
+        if (withCompanion) spawnGroup(comboOnLeft ? COLS - 3 : 0, [2, 1, 2], 3);
+      } else if (cycle === 1 || cycle === 5) {
+        spawnGroup(0, SHAPES[cycle === 1 ? 0 : 3], 0);
+        spawnGroup(COLS - 3, SHAPES[cycle === 1 ? 1 : 4], 1);
       } else {
         const unlocked = Math.min(SHAPES.length, 4 + (game.level - 1) * 2);
         const depths = SHAPES[Math.floor(Math.random() * unlocked)];
         const x = Math.floor(Math.random() * (COLS - depths.length + 1));
-        game.groups.push(makeGroup(x, { y: -Math.max(...depths) }, depths, game.wave % PALETTES.length));
+        spawnGroup(x, depths, game.wave % PALETTES.length);
       }
       game.nextWave = Math.max(3.45, 6.9 - (game.level - 1) * .43);
     }
@@ -375,7 +386,7 @@
     }
 
     function fire(x, y) {
-      if (view !== "playing" || game.clear) return;
+      if (view !== "playing") return;
       const column = Math.floor(x);
       if (column < 0 || column >= COLS || game.time - game.lastShot[column] < .095) return;
       const occupied = game.groups.some((group) => {
@@ -421,14 +432,12 @@
         return;
       }
       const duration = SINGLE_CLEAR_TIME + (rectangle.groups.length - 1) * EXTRA_CLEAR_TIME;
-      game.clear = { ...rectangle, duration, left: duration };
+      game.groups = game.groups.filter((candidate) => !rectangle.groups.includes(candidate));
+      game.clears.push({ ...rectangle, duration, left: duration });
       playSound(rectangle.groups.length > 1 ? [550, 660, 825, 990] : [550, 660], .19, .085);
     }
 
-    function finishClear() {
-      const clear = game.clear;
-      game.groups = game.groups.filter((group) => !clear.groups.includes(group));
-      game.clear = null;
+    function finishClear(clear) {
       const points = clear.tiles * (10 + Math.max(0, clear.width - 2) * 5 + (clear.groups.length - 1) * 10);
       game.score += points;
       game.cleared += clear.groups.length;
@@ -438,7 +447,7 @@
         savePreference("best", best);
       }
       renderStats();
-      game.scoreLabel = { points, x: clear.x + clear.width / 2, y: clear.y, life: SCORE_LABEL_TIME };
+      game.scoreLabels.push({ points, x: clear.x + clear.width / 2, y: clear.y, life: SCORE_LABEL_TIME });
       if (!reducedMotion) {
         for (const group of clear.groups) {
           for (const tile of group.tiles) {
@@ -476,21 +485,28 @@
       return shot.y > -.55;
     }
 
-    function update(dt) {
-      if (game.clear) {
-        game.clear.left -= dt;
-        if (game.clear.left <= 0) finishClear();
-        return;
-      }
-      game.time += dt;
+    function advanceBoard(dt) {
       const fastTime = fastPointer === null ? Math.min(game.fastTap, dt) : dt;
       const scrollTime = dt + fastTime * (FAST_SCROLL_RATE - 1);
       game.fastTap = Math.max(0, game.fastTap - dt);
       game.nextWave -= scrollTime;
       const descent = Math.min(1.76, .57 + (game.level - 1) * .13) * scrollTime;
       for (const wave of new Set(game.groups.map((group) => group.wave))) wave.y += descent;
-      game.shots = game.shots.filter((shot) => game.clear || advanceShot(shot, dt, descent));
-      if (game.clear) return;
+      return descent;
+    }
+
+    function update(dt) {
+      game.time += dt;
+      const stopped = game.clears.length > 0;
+      game.clears = game.clears.filter((clear) => {
+        clear.left -= dt;
+        if (clear.left > 0) return true;
+        finishClear(clear);
+        return false;
+      });
+      const descent = stopped ? 0 : advanceBoard(dt);
+      game.shots = game.shots.filter((shot) => advanceShot(shot, dt, descent));
+      if (stopped || game.clears.length) return;
       if (game.groups.some((group) => group.y + group.height >= LIMIT)) {
         showView("ended");
         playSound([330, 262, 196], .23, .08);
@@ -508,10 +524,8 @@
       game.particles = game.particles.filter((particle) => particle.life > 0);
       for (const pulse of game.pulses) pulse.life -= dt;
       game.pulses = game.pulses.filter((pulse) => pulse.life > 0);
-      if (game.scoreLabel) {
-        game.scoreLabel.life -= dt;
-        if (game.scoreLabel.life <= 0) game.scoreLabel = null;
-      }
+      for (const label of game.scoreLabels) label.life -= dt;
+      game.scoreLabels = game.scoreLabels.filter((label) => label.life > 0);
     }
 
     function paintTile(x, y, palette, added) {
@@ -531,6 +545,44 @@
       ctx.beginPath();
       ctx.roundRect(x, y, width, height, radius);
       ctx.fill();
+    }
+
+    function drawGroup(group, clear, progress = 0) {
+      for (const tile of group.tiles) {
+        const y = group.y + tile.row;
+        if (clear && !reducedMotion && progress > .5 + .45 * (clear.y + clear.height - y - 1) / clear.height) continue;
+        const x = group.x + tile.column;
+        paintTile(x, y, group.palette, tile.added);
+        if (clear) {
+          ctx.fillStyle = "#ffffff";
+          ctx.globalAlpha = reducedMotion ? .12 : .38 * (1 - progress);
+          roundedRect(x + .055, y + .035, .89, .86, .11);
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (group.tutorial && group.tiles.length === 5) {
+        ctx.strokeStyle = "#dbfdb2";
+        ctx.lineWidth = .04;
+        ctx.setLineDash([.12, .08]);
+        ctx.strokeRect(group.x + 2.13, group.y + 1.13, .74, .74);
+        ctx.setLineDash([]);
+      }
+    }
+
+    function drawClear(clear) {
+      const progress = 1 - clear.left / clear.duration;
+      for (const group of clear.groups) drawGroup(group, clear, progress);
+      const combined = clear.groups.length > 1;
+      ctx.strokeStyle = combined ? "#eeffa5" : "#c5ebdf";
+      ctx.globalAlpha = 1 - progress * .55;
+      ctx.lineWidth = .055;
+      ctx.strokeRect(clear.x + .05, clear.y + .05, clear.width - .1, clear.height - .1);
+      if (combined) {
+        ctx.fillStyle = "#eeffa5";
+        ctx.font = "800 .35px system-ui, sans-serif";
+        ctx.fillText(clear.groups.length + "組同時消し", clear.x + clear.width / 2, Math.max(.33, clear.y - .26));
+      }
+      ctx.globalAlpha = 1;
     }
 
     function draw() {
@@ -574,30 +626,8 @@
       for (let column = 0; column < COLS; column++) ctx.fillText(column + 1, column + .5, 11.51);
 
       const groups = view === "ready" ? preview : game.groups;
-      const clear = game.clear;
-      const progress = clear ? 1 - clear.left / clear.duration : 0;
-      for (const group of groups) {
-        const clearing = clear?.groups.includes(group);
-        for (const tile of group.tiles) {
-          const y = group.y + tile.row;
-          if (clearing && !reducedMotion && progress > .5 + .45 * (clear.y + clear.height - y - 1) / clear.height) continue;
-          const x = group.x + tile.column;
-          paintTile(x, y, group.palette, tile.added);
-          if (clearing) {
-            ctx.fillStyle = "#ffffff";
-            ctx.globalAlpha = reducedMotion ? .12 : .38 * (1 - progress);
-            roundedRect(x + .055, y + .035, .89, .86, .11);
-            ctx.globalAlpha = 1;
-          }
-        }
-        if (group.tutorial && group.tiles.length === 5) {
-          ctx.strokeStyle = "#dbfdb2";
-          ctx.lineWidth = .04;
-          ctx.setLineDash([.12, .08]);
-          ctx.strokeRect(group.x + 2.13, group.y + 1.13, .74, .74);
-          ctx.setLineDash([]);
-        }
-      }
+      for (const clear of game.clears) drawClear(clear);
+      for (const group of groups) drawGroup(group);
 
       for (const pulse of game.pulses) {
         const radius = .15 + (.22 - pulse.life) * 2;
@@ -620,20 +650,7 @@
         ctx.fillRect(particle.x, particle.y, .09, .09);
       }
       ctx.globalAlpha = 1;
-      if (clear) {
-        const combined = clear.groups.length > 1;
-        ctx.strokeStyle = combined ? "#eeffa5" : "#c5ebdf";
-        ctx.globalAlpha = 1 - progress * .55;
-        ctx.lineWidth = .055;
-        ctx.strokeRect(clear.x + .05, clear.y + .05, clear.width - .1, clear.height - .1);
-        if (combined) {
-          ctx.fillStyle = "#eeffa5";
-          ctx.font = "800 .35px system-ui, sans-serif";
-          ctx.fillText(clear.groups.length + "組同時消し", clear.x + clear.width / 2, Math.max(.33, clear.y - .26));
-        }
-      }
-      if (game.scoreLabel) {
-        const label = game.scoreLabel;
+      for (const label of game.scoreLabels) {
         ctx.globalAlpha = Math.min(1, label.life * 4);
         ctx.font = "900 .44px monospace";
         ctx.fillStyle = "#eeffa5";
@@ -655,9 +672,9 @@
       const dt = previousFrame ? Math.min((now - previousFrame) / 1000, .05) : 0;
       previousFrame = now;
       const wasPlaying = view === "playing";
-      const hadEffects = game.particles.length || game.pulses.length || game.scoreLabel;
+      const hadEffects = game.particles.length || game.pulses.length || game.scoreLabels.length;
       if (wasPlaying) update(dt);
-      if (wasPlaying) fastButton.toggleAttribute("data-active", !game.clear && (fastPointer !== null || game.fastTap > 0));
+      if (wasPlaying) fastButton.toggleAttribute("data-active", !game.clears.length && (fastPointer !== null || game.fastTap > 0));
       if (view !== "paused") updateEffects(dt);
       if (wasPlaying || hadEffects) draw();
       requestAnimationFrame(frame);
@@ -691,7 +708,7 @@
       if (event.button !== 0 || view !== "playing" || fastPointer !== null) return;
       fastPointer = event.pointerId;
       fastButton.setPointerCapture(event.pointerId);
-      if (!game.clear) game.fastTap = FAST_SCROLL_TAP;
+      if (!game.clears.length) game.fastTap = FAST_SCROLL_TAP;
     });
     for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
       fastButton.addEventListener(eventName, (event) => {
@@ -699,7 +716,7 @@
       });
     }
     fastButton.addEventListener("click", (event) => {
-      if (event.detail === 0 && view === "playing" && !game.clear) game.fastTap = FAST_SCROLL_TAP;
+      if (event.detail === 0 && view === "playing" && !game.clears.length) game.fastTap = FAST_SCROLL_TAP;
     });
     fastButton.addEventListener("contextmenu", (event) => event.preventDefault());
     audioButton.addEventListener("click", () => {

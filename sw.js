@@ -1,7 +1,7 @@
 "use strict";
 
 const PREFIX = "kaku-pulse-";
-const CACHE = PREFIX + "v4";
+const CACHE = PREFIX + "v5";
 const PAGE = new URL("./index.html", self.registration.scope).href;
 const FILES = ["./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 const assets = new Set(FILES.map((file) => new URL(file, self.registration.scope).href));
