@@ -187,7 +187,7 @@
         <li><span class="step-icon" aria-hidden="true">↑</span><div><b>ブロックの下をタップ</b><small>その位置から四角い弾が真上に飛ぶ。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">▦</span><div><b>かたまり全体を四角に</b><small>丸ごと長方形か正方形にすると消える。落下が止まっている間も、残りのかたまりを撃てる。</small></div></li>
         <li><span class="step-icon" aria-hidden="true">┄</span><div><b>下の点線までに消す</b><small>消したかたまりが増えるほど、落下が速くなる。</small></div></li>
-        <li><span class="step-icon" aria-hidden="true">»</span><div><b>早送りで待ち時間を短縮</b><small>タップで少し進み、押し続けると落下と次の出現が速くなる。</small></div></li>
+        <li><span class="step-icon" aria-hidden="true">»</span><div><b>早送りで待ち時間を短縮</b><small>タップで少し進み、長押しで早送り。消去演出中も残りのブロックを落とせる。</small></div></li>
       </ol>
       <div class="strategy">
         <div class="example" role="img" aria-label="４列のかたまり。下段の両端と左から３列目が空いている">
@@ -433,7 +433,8 @@
       }
       const duration = SINGLE_CLEAR_TIME + (rectangle.groups.length - 1) * EXTRA_CLEAR_TIME;
       game.groups = game.groups.filter((candidate) => !rectangle.groups.includes(candidate));
-      game.clears.push({ ...rectangle, duration, left: duration });
+      const groups = rectangle.groups.map(({ x, y, tiles, palette }) => ({ x, y, tiles, palette }));
+      game.clears.push({ ...rectangle, groups, duration, left: duration });
       playSound(rectangle.groups.length > 1 ? [550, 660, 825, 990] : [550, 660], .19, .085);
     }
 
@@ -485,10 +486,7 @@
       return shot.y > -.55;
     }
 
-    function advanceBoard(dt) {
-      const fastTime = fastPointer === null ? Math.min(game.fastTap, dt) : dt;
-      const scrollTime = dt + fastTime * (FAST_SCROLL_RATE - 1);
-      game.fastTap = Math.max(0, game.fastTap - dt);
+    function advanceBoard(scrollTime) {
       game.nextWave -= scrollTime;
       const descent = Math.min(1.76, .57 + (game.level - 1) * .13) * scrollTime;
       for (const wave of new Set(game.groups.map((group) => group.wave))) wave.y += descent;
@@ -497,6 +495,8 @@
 
     function update(dt) {
       game.time += dt;
+      const fastTime = fastPointer === null ? Math.min(game.fastTap, dt) : dt;
+      game.fastTap = Math.max(0, game.fastTap - dt);
       const stopped = game.clears.length > 0;
       game.clears = game.clears.filter((clear) => {
         clear.left -= dt;
@@ -504,10 +504,13 @@
         finishClear(clear);
         return false;
       });
-      const descent = stopped ? 0 : advanceBoard(dt);
+      const scrollTime = fastTime * FAST_SCROLL_RATE + (stopped ? 0 : dt - fastTime);
+      const descent = scrollTime > 0 ? advanceBoard(scrollTime) : 0;
       game.shots = game.shots.filter((shot) => advanceShot(shot, dt, descent));
-      if (stopped || game.clears.length) return;
+      if (!fastTime && (stopped || game.clears.length)) return;
       if (game.groups.some((group) => group.y + group.height >= LIMIT)) {
+        for (const clear of game.clears) finishClear(clear);
+        game.clears = [];
         showView("ended");
         playSound([330, 262, 196], .23, .08);
       }
@@ -674,7 +677,7 @@
       const wasPlaying = view === "playing";
       const hadEffects = game.particles.length || game.pulses.length || game.scoreLabels.length;
       if (wasPlaying) update(dt);
-      if (wasPlaying) fastButton.toggleAttribute("data-active", !game.clears.length && (fastPointer !== null || game.fastTap > 0));
+      if (wasPlaying) fastButton.toggleAttribute("data-active", fastPointer !== null || game.fastTap > 0);
       if (view !== "paused") updateEffects(dt);
       if (wasPlaying || hadEffects) draw();
       requestAnimationFrame(frame);
@@ -708,7 +711,7 @@
       if (event.button !== 0 || view !== "playing" || fastPointer !== null) return;
       fastPointer = event.pointerId;
       fastButton.setPointerCapture(event.pointerId);
-      if (!game.clears.length) game.fastTap = FAST_SCROLL_TAP;
+      game.fastTap = FAST_SCROLL_TAP;
     });
     for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
       fastButton.addEventListener(eventName, (event) => {
@@ -716,7 +719,7 @@
       });
     }
     fastButton.addEventListener("click", (event) => {
-      if (event.detail === 0 && view === "playing" && !game.clears.length) game.fastTap = FAST_SCROLL_TAP;
+      if (event.detail === 0 && view === "playing") game.fastTap = FAST_SCROLL_TAP;
     });
     fastButton.addEventListener("contextmenu", (event) => event.preventDefault());
     audioButton.addEventListener("click", () => {
