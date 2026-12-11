@@ -224,8 +224,11 @@
     ];
     const SHAPES = [
       [2, 2, 1], [1, 2, 2], [3, 1, 2], [2, 1, 3],
+      [1, 2], [2, 1], [1, 2, 1], [2, 1, 2],
       [3, 2, 3], [3, 3, 1, 2], [2, 1, 3, 3], [2, 3, 3, 2],
-      [4, 4, 1, 2], [2, 1, 4, 4], [4, 4, 2, 4, 4], [4, 4, 2, 3, 3]
+      [3, 1, 3], [1, 3, 1], [2, 1, 2, 2], [2, 3, 1, 2],
+      [4, 4, 1, 2], [2, 1, 4, 4], [4, 4, 2, 4, 4], [4, 4, 2, 3, 3],
+      [3, 1, 3, 2], [4, 2, 4], [4, 1, 3, 4], [3, 2, 4, 2, 3]
     ];
     const COMBINATION_WAVES = [
       [
@@ -242,7 +245,31 @@
         { offset: 1, top: 1, depths: [2, 1] },
         { offset: 2, top: 2, depths: [1, 2] },
         { offset: 1, top: 3, depths: [2, 1] }
+      ],
+      [
+        { offset: 0, top: 0, depths: [2, 1, 1, 1, 2] },
+        { offset: 1, top: 1, depths: [2, 1, 2] }
+      ],
+      [
+        { offset: 0, top: 0, depths: [2, 1, 1, 2, 2] },
+        { offset: 1, top: 1, depths: [2, 1] },
+        { offset: 2, top: 2, depths: [1, 2, 1] }
+      ],
+      [
+        { offset: 0, top: 0, depths: [3, 1, 1, 2, 2] },
+        { offset: 1, top: 1, depths: [2, 1] },
+        { offset: 2, top: 2, depths: [1, 1, 2] },
+        { offset: 1, top: 3, depths: [2, 1, 2] }
       ]
+    ];
+    // These waves alternate with the combination layouts. Null picks a single shape.
+    const SIDE_WAVES = [
+      [[2, 2, 1], [1, 2, 2]],
+      null,
+      [[2, 1, 3], [3, 2, 3]],
+      [[1, 2], [2, 1, 2, 2]],
+      null,
+      [[1, 3, 1], [2, 3, 1, 2]]
     ];
 
     const element = (id) => document.getElementById(id);
@@ -308,23 +335,28 @@
       const cycle = (game.wave - 1) % (COMBINATION_WAVES.length * 2);
       if (cycle % 2 === 0) {
         const pieces = COMBINATION_WAVES[cycle / 2];
+        const width = Math.max(...pieces.map(({ offset, depths }) => offset + depths.length));
         const withCompanion = pieces.length === 3;
         const comboOnLeft = Math.random() < .5;
-        let x = game.wave === 1 ? 2 : Math.floor(Math.random() * (COLS - 3));
-        if (withCompanion) x = comboOnLeft ? 0 : COLS - 4;
+        let x = game.wave === 1 ? 2 : Math.floor(Math.random() * (COLS - width + 1));
+        if (withCompanion) x = comboOnLeft ? 0 : COLS - width;
         const wave = { y: -Math.max(...pieces.map(({ top, depths }) => top + Math.max(...depths))) };
         pieces.forEach(({ offset, top, depths }, palette) => {
           game.groups.push(makeGroup(x + offset, wave, depths, palette, top));
         });
         if (withCompanion) spawnGroup(comboOnLeft ? COLS - 3 : 0, [2, 1, 2], 3);
-      } else if (cycle === 1 || cycle === 5) {
-        spawnGroup(0, SHAPES[cycle === 1 ? 0 : 3], 0);
-        spawnGroup(COLS - 3, SHAPES[cycle === 1 ? 1 : 4], 1);
       } else {
-        const unlocked = Math.min(SHAPES.length, 4 + (game.level - 1) * 2);
-        const depths = SHAPES[Math.floor(Math.random() * unlocked)];
-        const x = Math.floor(Math.random() * (COLS - depths.length + 1));
-        spawnGroup(x, depths, game.wave % PALETTES.length);
+        const sides = SIDE_WAVES[(cycle - 1) / 2];
+        if (sides) {
+          const [left, right] = sides;
+          spawnGroup(0, left, 0);
+          spawnGroup(COLS - right.length, right, 1);
+        } else {
+          const unlocked = Math.min(SHAPES.length, 4 + game.level * 4);
+          const depths = SHAPES[Math.floor(Math.random() * unlocked)];
+          const x = Math.floor(Math.random() * (COLS - depths.length + 1));
+          spawnGroup(x, depths, game.wave % PALETTES.length);
+        }
       }
       game.nextWave = Math.max(3.45, 6.9 - (game.level - 1) * .43);
     }
